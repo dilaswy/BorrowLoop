@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BorrowLoop — Login / Sign Up</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <a class="brand" href="index.html"><span class="logo">BL</span>BorrowLoop</a>
+      <p class="auth-sub">Student-to-student borrowing platform for USIM students</p>
+      <div class="form-error" id="auth-error"></div>
+
+      <!-- LOGIN FORM -->
+      <form id="login-form">
+        <div class="field">
+          <label>Username</label>
+          <input id="login-username" placeholder="e.g. aimam_hak" required />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input id="login-password" type="password" placeholder="Your password" required />
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Log In</button>
+        <p class="auth-switch">New to BorrowLoop? <a href="#" id="show-signup">Sign up here</a></p>
+        <p class="auth-switch" style="margin-top:10px; font-size:0.8rem">
+          Demo accounts: <b>aiman_hak</b>, <b>nur_ais</b>, <b>faris_irf</b> (any password works)
+        </p>
+      </form>
+
+      <!-- SIGNUP FORM -->
+      <form id="signup-form" style="display:none">
+        <div class="field">
+          <label>Full Name</label>
+          <input id="su-name" placeholder="e.g. Ahmad Danish" required />
+        </div>
+        <div class="field">
+          <label>Username</label>
+          <input id="su-username" placeholder="e.g. ahmad_dan" required />
+        </div>
+        <div class="field">
+          <label>Faculty</label>
+          <select id="su-faculty"></select>
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input id="su-password" type="password" placeholder="Minimum 4 characters" required minlength="4" />
+        </div>
+        <button class="btn btn-green btn-block" type="submit">Create Account</button>
+        <p class="auth-switch">Already have an account? <a href="#" id="show-login">Log in here</a></p>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/nav.js"></script>
+  <script>
+    // redirect if already logged in
+    if (currentUser()) window.location.href = "main.html";
+
+    // populate faculty dropdown
+    const suFac = document.getElementById("su-faculty");
+    FACULTIES.forEach((f) => {
+      const o = document.createElement("option");
+      o.value = f; o.textContent = f;
+      suFac.appendChild(o);
+    });
+
+    const PALETTE = ["#4f6df5","#e05c7e","#0f9d78","#b06ae0","#d98324","#2a9db5","#c94f4f","#6b8f3a"];
+
+    function showErr(msg) {
+      const e = document.getElementById("auth-error");
+      e.textContent = msg;
+      e.classList.add("show");
+    }
+    function clearErr() {
+      document.getElementById("auth-error").classList.remove("show");
+    }
+
+    document.getElementById("show-signup").onclick = (e) => {
+      e.preventDefault(); clearErr();
+      document.getElementById("login-form").style.display = "none";
+      document.getElementById("signup-form").style.display = "block";
+    };
+    document.getElementById("show-login").onclick = (e) => {
+      e.preventDefault(); clearErr();
+      document.getElementById("signup-form").style.display = "none";
+      document.getElementById("login-form").style.display = "block";
+    };
+
+    document.getElementById("login-form").addEventListener("submit", (e) => {
+      e.preventDefault(); clearErr();
+      const db = loadDB();
+      const uname = document.getElementById("login-username").value.trim().toLowerCase();
+      const user = db.users.find((u) => u.username.toLowerCase() === uname);
+      if (!user) return showErr("Username not found. Try a demo account or sign up.");
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(user.id));
+      window.location.href = "main.html";
+    });
+
+    document.getElementById("signup-form").addEventListener("submit", (e) => {
+      e.preventDefault(); clearErr();
+      const db = loadDB();
+      const fullName = document.getElementById("su-name").value.trim();
+      const uname = document.getElementById("su-username").value.trim().toLowerCase();
+      if (fullName.split(" ").length < 2) return showErr("Please enter your full name (at least 2 words).");
+      if (!/^[a-z0-9_]+$/.test(uname)) return showErr("Username can only contain letters, numbers and underscores.");
+      if (db.users.some((u) => u.username.toLowerCase() === uname)) return showErr("That username is already taken.");
+
+      const user = {
+        id: db.nextId++,
+        username: uname,
+        fullName,
+        faculty: suFac.value,
+        profileColor: PALETTE[db.users.length % PALETTE.length],
+        joinedAt: Date.now(),
+      };
+      db.users.push(user);
+      saveDB(db);
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(user.id));
+      window.location.href = "main.html";
+    });
+  </script>
+</body>
+</html>

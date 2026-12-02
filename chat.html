@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BorrowLoop — Chat</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="navbar"></div>
+
+  <div class="container">
+    <h1 class="page-title">Chat with Lender</h1>
+    <p class="page-sub" id="chat-sub">Ask about the item, pickup location, meeting time, or anything else.</p>
+
+    <div style="max-width:640px">
+      <div class="chat-box">
+        <div class="chat-head" id="chat-head"></div>
+        <div class="chat-msgs" id="chat-msgs"></div>
+        <div class="chat-input">
+          <input id="msg-input" placeholder="Type your message..." />
+          <button class="btn btn-primary" id="send-btn">Send</button>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; margin-top:14px">
+        <button class="btn btn-outline" id="back-btn">← Back to Request</button>
+        <button class="btn btn-primary" id="submit-btn">Submit Request</button>
+      </div>
+      <p class="page-sub" id="no-pending"></p>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/nav.js"></script>
+  <script>
+    if (requireLogin()) {
+      renderNav("main.html");
+      const me = currentUser();
+      const itemId = parseInt(new URLSearchParams(location.search).get("item"));
+      const pending = JSON.parse(sessionStorage.getItem("borrowloop_pending") || "null");
+
+      const db = loadDB();
+      const item = getItem(db, itemId);
+      const lender = getUser(db, item.lenderId);
+
+      document.getElementById("chat-sub").textContent =
+        `About "${item.name}" — ${lender.fullName} (${lender.faculty})`;
+
+      document.getElementById("chat-head").innerHTML = `
+        ${avatarHTML(lender, 34)}
+        <div>
+          <div>${lender.fullName}</div>
+          <div style="font-weight:400;font-size:0.78rem;color:var(--muted)">${lender.faculty}</div>
+        </div>`;
+
+      // quick question suggestions
+      const QUICK = [
+        "Hi! Where can we meet for pickup?",
+        "Is the item still available?",
+        "Can I borrow it a bit longer?",
+      ];
+
+      function threadKey() {
+        return `chat_${Math.min(me.id, lender.id)}_${Math.max(me.id, lender.id)}_${itemId}`;
+      }
+
+      function renderMsgs() {
+        const msgs = JSON.parse(sessionStorage.getItem(threadKey()) || "[]");
+        const box = document.getElementById("chat-msgs");
+        box.innerHTML = msgs.length
+          ? msgs.map((m) => `<div class="msg ${m.from === "me" ? "me" : "them"}">${escapeHTML(m.text)}<span class="msg-time">${new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>`).join("")
+          : `<div style="text-align:center;color:var(--muted);font-size:0.88rem;padding:20px">
+              No messages yet. Try:<br><br>
+              ${QUICK.map((q) => `<button class="btn btn-outline btn-sm" style="margin:3px" onclick="quickAsk('${q.replace(/'/g, "\\'")}')">${q}</button>`).join("")}
+            </div>`;
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function escapeHTML(s) {
+        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+
+      window.quickAsk = function (text) {
+        document.getElementById("msg-input").value = text;
+        send();
+      };
+
+      function send() {
+        const input = document.getElementById("msg-input");
+        const text = input.value.trim();
+        if (!text) return;
+        const msgs = JSON.parse(sessionStorage.getItem(threadKey()) || "[]");
+        msgs.push({ from: "me", text, ts: Date.now() });
+        // simulated lender reply
+        setTimeout(() => {
+          const m2 = JSON.parse(sessionStorage.getItem(threadKey()) || "[]");
+          m2.push({ from: "them", text: lenderReply(), ts: Date.now() });
+          sessionStorage.setItem(threadKey(), JSON.stringify(m2));
+          renderMsgs();
+        }, 900);
+        sessionStorage.setItem(threadKey(), JSON.stringify(msgs));
+        input.value = "";
+        renderMsgs();
+      }
+
+      const REPLIES = [
+        "Sure! I'm usually at the library after Zohor.",
+        "Yes, it's still available. When do you need it?",
+        "No problem, just return it in good condition ya.",
+        "We can meet at the mahallah cafeteria, is that ok?",
+        "Noted! Just submit your request and I'll confirm.",
+      ];
+      function lenderReply() {
+        return REPLIES[Math.floor(Math.random() * REPLIES.length)];
+      }
+
+      document.getElementById("send-btn").onclick = send;
+      document.getElementById("msg-input").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") send();
+      });
+
+      document.getElementById("back-btn").onclick = () => {
+        history.back();
+      };
+
+      const submitBtn = document.getElementById("submit-btn");
+      if (pending && pending.itemId === itemId) {
+        submitBtn.onclick = () => {
+          const db2 = loadDB();
+          db2.requests.push({
+            id: db2.nextId++,
+            itemId: item.id,
+            itemName: item.name,
+            borrowerId: me.id,
+            lenderId: item.lenderId,
+            duration: parseInt(pending.duration) || 7,
+            startDate: pending.start,
+            returnDate: pending.return,
+            status: "pending",
+            createdAt: Date.now(),
+          });
+          saveDB(db2);
+          sessionStorage.removeItem("borrowloop_pending");
+          toast("Request submitted! Track it in Borrow History.");
+          setTimeout(() => (location.href = "history.html"), 900);
+        };
+      } else {
+        document.getElementById("no-pending").textContent =
+          "You opened this chat directly — go back to Browse and click Request on an item to submit a borrowing request.";
+        submitBtn.classList.add("btn-muted");
+        submitBtn.disabled = true;
+      }
+
+      renderMsgs();
+    }
+  </script>
+</body>
+</html>

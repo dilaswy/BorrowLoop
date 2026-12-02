@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BorrowLoop — Borrow History</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="navbar"></div>
+
+  <div class="container">
+    <h1 class="page-title">My Borrow History</h1>
+    <p class="page-sub">Everything you've borrowed. If an item is still available, you can reborrow it with one click.</p>
+    <div id="hist-list"></div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/nav.js"></script>
+  <script>
+    if (requireLogin()) {
+      renderNav("history.html");
+      const me = currentUser();
+
+      function render() {
+        const db = loadDB();
+        const mine = db.requests
+          .filter((r) => r.borrowerId === me.id)
+          .sort((a, b) => b.createdAt - a.createdAt);
+
+        const list = document.getElementById("hist-list");
+        if (!mine.length) {
+          list.innerHTML = `<p class="page-sub">No borrow history yet. <a href="main.html" style="color:var(--primary);font-weight:700">Browse items</a> to make your first request.</p>`;
+          return;
+        }
+
+        list.innerHTML = mine.map((r) => {
+          const item = getItem(db, r.itemId);
+          const lender = getUser(db, r.lenderId);
+          // a previously borrowed item is "available for reborrow" only if the listing still exists and is marked available
+          const canReborrow = item && item.available;
+          return `
+          <div class="hist-row">
+            <div class="hist-main">
+              <div class="h-name">${r.itemName}</div>
+              <div class="h-meta">
+                ${r.duration} day(s) · ${r.startDate} → ${r.returnDate} ·
+                lender: <a href="lender.html?id=${lender.id}" style="color:var(--primary);font-weight:600">${lender.fullName}</a> (${lender.faculty})
+              </div>
+              <div class="h-meta">Requested ${fmtDate(r.createdAt)}</div>
+            </div>
+            <span class="status-chip status-${r.status === "completed" ? "returned" : "pending"}">
+              ${r.status === "completed" ? "Returned" : "Pending"}
+            </span>
+            <button class="btn ${canReborrow ? "btn-green" : "btn-muted"} btn-sm" ${canReborrow ? `onclick="reborrow(${item.id})"` : "disabled title='Item is currently unavailable'"}>
+              ↻ Reborrow
+            </button>
+          </div>`;
+        }).join("");
+      }
+
+      window.reborrow = function (itemId) {
+        const db = loadDB();
+        const item = getItem(db, itemId);
+        const last = db.requests
+          .filter((r) => r.borrowerId === me.id && r.itemId === itemId)
+          .sort((a, b) => b.createdAt - a.createdAt)[0];
+        db.requests.push({
+          id: db.nextId++,
+          itemId,
+          itemName: item.name,
+          borrowerId: me.id,
+          lenderId: item.lenderId,
+          duration: last ? last.duration : 7,
+          startDate: last ? last.startDate : new Date().toISOString().slice(0, 10),
+          returnDate: last ? last.returnDate : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+          status: "pending",
+          createdAt: Date.now(),
+        });
+        saveDB(db);
+        render();
+        toast(`Reborrow request for "${item.name}" submitted!`);
+      };
+
+      render();
+    }
+  </script>
+</body>
+</html>

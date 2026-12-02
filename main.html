@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BorrowLoop — Browse Items</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="navbar"></div>
+
+  <div class="container">
+    <h1 class="page-title">Available Items</h1>
+    <p class="page-sub">Things your fellow USIM students are willing to lend. Hover a lender to see who they are.</p>
+
+    <div class="sort-bar">
+      <label for="sort">Sort by</label>
+      <select id="sort">
+        <option value="default">Default (newest)</option>
+        <option value="az">Item name (A–Z)</option>
+        <option value="za">Item name (Z–A)</option>
+        <option value="faculty">Lender's faculty</option>
+        <option value="category">Category (similar items)</option>
+      </select>
+      <select id="filter-fac">
+        <option value="">All faculties</option>
+      </select>
+      <button class="btn btn-primary btn-sm" id="btn-add-top">+ Add Item</button>
+    </div>
+
+    <div class="item-grid" id="grid"></div>
+  </div>
+
+  <!-- REQUEST MODAL -->
+  <div class="modal-backdrop" id="request-modal">
+    <div class="modal">
+      <button class="modal-close" id="rm-close">&times;</button>
+      <div id="rm-body"></div>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/nav.js"></script>
+  <script>
+    if (requireLogin()) {
+      renderNav("main.html");
+      const me = currentUser();
+
+      const CAT_ICONS = {
+        Electronics: "🔌", Stationery: "✏️", Academic: "📚", Sports: "🏸",
+        Attire: "🥼", Daily: "☂️", Instruments: "🎹", Other: "📦",
+      };
+      const CAT_KEYWORDS = {
+        Electronics: ["charger", "calculator", "camera", "printer", "clicker", "laptop", "usb", "mouse", "keyboard", "headphone", "power"],
+        Stationery: ["marker", "pen", "drawing", "ruler", "notebook", "paper"],
+        Academic: ["book", "textbook", "slide", "microscope", "stethoscope", "notes"],
+        Sports: ["racket", "dumbbell", "ball", "bat", "mat", "jersey"],
+        Attire: ["coat", "shirt", "lab coat", "uniform", "scarf", "baju"],
+        Daily: ["umbrella", "fan", "kettle", "iron", "hanger", "lock"],
+        Instruments: ["guitar", "keyboard", "violin", "drum", "piano"],
+      };
+      function guessCat(name) {
+        const n = name.toLowerCase();
+        for (const [cat, kws] of Object.entries(CAT_KEYWORDS)) {
+          if (kws.some((k) => n.includes(k))) return cat;
+        }
+        return "Other";
+      }
+
+      // faculty filter options
+      const db0 = loadDB();
+      [...new Set(db0.users.map((u) => u.faculty))].sort().forEach((f) => {
+        const o = document.createElement("option");
+        o.value = f; o.textContent = f;
+        document.getElementById("filter-fac").appendChild(o);
+      });
+      document.getElementById("btn-add-top").onclick = () => (location.href = "add-item.html");
+
+      /* ---------- grid ---------- */
+      function itemCard(db, item) {
+        const lender = getUser(db, item.lenderId);
+        const icon = CAT_ICONS[item.category] || "📦";
+        return `
+        <div class="item-card">
+          <div class="ic-img">${icon}</div>
+          <div class="ic-name">${item.name}</div>
+          <div class="ic-meta">Quantity: ${item.quantity}</div>
+          <div class="ic-bottom">
+            <div>
+              <span class="badge badge-cat">${item.category}</span>
+              <span class="badge ${item.available ? "badge-available" : "badge-unavailable"}" style="margin-left:6px">
+                ${item.available ? "Available" : "Unavailable"}
+              </span>
+            </div>
+            <div class="nav-user" style="position:relative">
+              <a href="lender.html?id=${lender.id}" title="View lender profile" style="display:flex">${avatarHTML(lender, 32)}</a>
+              <div class="profile-popover" style="width:220px">
+                <div class="pf-top">
+                  ${avatarHTML(lender, 40)}
+                  <div>
+                    <div class="pf-name">${lender.fullName}</div>
+                    <div class="pf-username">@${lender.username}</div>
+                  </div>
+                </div>
+                <div class="pf-faculty">${lender.faculty}</div>
+              </div>
+            </div>
+          </div>
+          <button class="btn ${item.available ? "btn-primary" : "btn-muted"} btn-sm" ${item.available ? "" : "disabled"}
+            onclick="openRequest(${item.id})">
+            ${item.available ? "Request" : "Unavailable"}
+          </button>
+        </div>`;
+      }
+
+      function renderGrid() {
+        const db = loadDB();
+        let items = db.items.filter((i) => i.lenderId !== me.id);
+        const fac = document.getElementById("filter-fac").value;
+        if (fac) items = items.filter((i) => getUser(db, i.lenderId).faculty === fac);
+
+        const sort = document.getElementById("sort").value;
+        if (sort === "az") items.sort((a, b) => a.name.localeCompare(b.name));
+        else if (sort === "za") items.sort((a, b) => b.name.localeCompare(a.name));
+        else if (sort === "faculty")
+          items.sort((a, b) =>
+            getUser(db, a.lenderId).faculty.localeCompare(getUser(db, b.lenderId).faculty) ||
+            a.name.localeCompare(b.name)
+          );
+        else if (sort === "category")
+          items.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+        else items.sort((a, b) => b.dateAdded - a.dateAdded);
+
+        document.getElementById("grid").innerHTML =
+          items.length
+            ? items.map((i) => itemCard(db, i)).join("")
+            : `<p class="page-sub">No items match this filter yet.</p>`;
+      }
+      document.getElementById("sort").onchange = renderGrid;
+      document.getElementById("filter-fac").onchange = renderGrid;
+      renderGrid();
+
+      /* ---------- request flow ---------- */
+      let reqItem = null;
+
+      window.openRequest = function (itemId) {
+        const db = loadDB();
+        reqItem = getItem(db, itemId);
+        const lender = getUser(db, reqItem.lenderId);
+        const today = new Date();
+        const iso = (d) => d.toISOString().slice(0, 10);
+        const week = new Date(today.getTime() + 7 * 86400000);
+
+        document.getElementById("rm-body").innerHTML = `
+          <h3>Borrow: ${reqItem.name}</h3>
+          <p class="page-sub" style="margin-bottom:14px">Fill in your borrowing period, then chat or submit.</p>
+
+          <div class="detail-row"><div class="dr-label">Item name</div><div class="dr-value">${reqItem.name}</div></div>
+          <div class="detail-row"><div class="dr-label">Quantity</div><div class="dr-value">${reqItem.quantity}</div></div>
+          <div class="detail-row">
+            <div class="dr-label">Lender</div>
+            <div class="dr-value" style="display:flex;align-items:center;gap:8px">
+              ${avatarHTML(lender, 26)} ${lender.fullName}
+              <a href="lender.html?id=${lender.id}" style="font-size:0.8rem;color:var(--primary);font-weight:600">(view profile)</a>
+            </div>
+          </div>
+          <div class="detail-row"><div class="dr-label">Lender's faculty</div><div class="dr-value">${lender.faculty}</div></div>
+          <div class="detail-row">
+            <div class="dr-label">Lender's P/S</div>
+            <div class="dr-value">${reqItem.ps ? reqItem.ps : "<i style='color:var(--muted)'>No special notes for this item.</i>"}</div>
+          </div>
+
+          <div class="field" style="margin-top:16px">
+            <label>How long do you want to borrow it? (days)</label>
+            <input type="number" id="rm-duration" min="1" max="90" value="7" />
+          </div>
+          <div class="field">
+            <label>Start date</label>
+            <input type="date" id="rm-start" value="${iso(today)}" min="${iso(today)}" />
+          </div>
+          <div class="field">
+            <label>Return date</label>
+            <input type="date" id="rm-return" value="${iso(week)}" min="${iso(today)}" />
+          </div>
+
+          <div style="display:flex; gap:10px; margin-top:18px">
+            <button class="btn btn-outline" style="flex:1" onclick="goChat(${reqItem.id})">💬 Chat Lender</button>
+            <button class="btn btn-primary" style="flex:1" onclick="submitRequest()">Submit Request</button>
+          </div>`;
+
+        document.getElementById("rm-start").onchange = syncReturn;
+        function syncReturn() {
+          const s = new Date(document.getElementById("rm-start").value);
+          const d = parseInt(document.getElementById("rm-duration").value) || 7;
+          const r = new Date(s.getTime() + d * 86400000);
+          document.getElementById("rm-return").value = r.toISOString().slice(0, 10);
+        }
+        document.getElementById("rm-duration").onchange = syncReturn;
+
+        document.getElementById("request-modal").classList.add("open");
+      };
+
+      window.goChat = function (itemId) {
+        // carry the pending request state to the chat page so borrower can come back
+        const payload = {
+          itemId,
+          duration: document.getElementById("rm-duration").value,
+          start: document.getElementById("rm-start").value,
+          return: document.getElementById("rm-return").value,
+        };
+        sessionStorage.setItem("borrowloop_pending", JSON.stringify(payload));
+        window.location.href = `chat.html?item=${itemId}`;
+      };
+
+      window.submitRequest = function () {
+        const duration = parseInt(document.getElementById("rm-duration").value);
+        const start = document.getElementById("rm-start").value;
+        const ret = document.getElementById("rm-return").value;
+        if (!duration || duration < 1) return toast("Please enter a valid borrowing duration.");
+        if (!start || !ret) return toast("Please set the start and return dates.");
+
+        const db = loadDB();
+        db.requests.push({
+          id: db.nextId++,
+          itemId: reqItem.id,
+          itemName: reqItem.name,
+          borrowerId: me.id,
+          lenderId: reqItem.lenderId,
+          duration,
+          startDate: start,
+          returnDate: ret,
+          status: "pending",
+          createdAt: Date.now(),
+        });
+        saveDB(db);
+        document.getElementById("request-modal").classList.remove("open");
+        toast("Request submitted! Check Borrow History to track it.");
+      };
+
+      document.getElementById("rm-close").onclick = () =>
+        document.getElementById("request-modal").classList.remove("open");
+      document.getElementById("request-modal").addEventListener("click", (e) => {
+        if (e.target.id === "request-modal") e.target.classList.remove("open");
+      });
+    }
+  </script>
+</body>
+</html>
