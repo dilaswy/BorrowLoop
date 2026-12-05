@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BorrowLoop — My Chats</title>
+  <link rel="stylesheet" href="css/style.css?v=3" />
+</head>
+<body>
+  <div id="navbar"></div>
+
+  <div class="container">
+    <h1 class="page-title">💬 My Chats</h1>
+    <p class="page-sub">Every conversation you've had with lenders. Click one to continue chatting.</p>
+    <div id="chat-list"></div>
+  </div>
+
+  <script src="js/data.js?v=3"></script>
+  <script src="js/nav.js?v=4"></script>
+  <script>
+    if (requireLogin()) {
+      renderNav("chats.html");
+      const me = currentUser();
+
+      function render() {
+        const db = loadDB();
+        db.chats = db.chats || [];
+        // parse keys: chat_<minId>_<maxId>_<itemId>
+        const myThreads = db.chats
+          .map((t) => {
+            const parts = t.key.split("_");
+            const idA = parseInt(parts[1]);
+            const idB = parseInt(parts[2]);
+            const itemId = parseInt(parts[3]);
+            const otherId = idA === me.id ? idB : idA;
+            return { thread: t, otherId, itemId, lastMsg: t.messages[t.messages.length - 1] || null };
+          })
+          .filter((x) => x.otherId === me.id || db.chats.length > 0 && (x.thread.key.includes(`_${me.id}_`)))
+          .filter((x) => getUser(db, x.otherId))
+          .sort((a, b) => (b.lastMsg ? b.lastMsg.ts : 0) - (a.lastMsg ? a.lastMsg.ts : 0));
+
+        const list = document.getElementById("chat-list");
+        if (!myThreads.length) {
+          list.innerHTML = `<p class="page-sub">No chats yet. Open an item on <a href="main.html">Browse</a>, click <b>Request</b>, then <b>Chat Lender</b> to start one.</p>`;
+          return;
+        }
+
+        list.innerHTML = myThreads.map((x) => {
+          const other = getUser(db, x.otherId);
+          // wish threads use pseudo item id 900000+wishId
+          const isWish = x.itemId >= 900000;
+          const wish = isWish ? getWish(db, x.itemId - 900000) : null;
+          const item = getItem(db, x.itemId);
+          const topic = isWish ? (wish ? `wish: ${wish.name}` : "a wish") : (item ? item.name : "an item");
+          const href = isWish ? `chat-wish.html?wish=${x.itemId - 900000}` : `chat.html?item=${x.itemId}`;
+          const preview = x.lastMsg
+            ? (x.lastMsg.from === "me" ? "You: " : other.fullName.split(" ")[0] + ": ") + x.lastMsg.text
+            : "No messages yet";
+          const when = x.lastMsg ? new Date(x.lastMsg.ts).toLocaleString() : "";
+          return `
+          <a class="hist-row" href="${href}" style="display:flex;align-items:center;color:var(--text)">
+            ${avatarHTML(other, 42)}
+            <div class="hist-main">
+              <div class="h-name">${other.fullName} <span style="color:var(--muted);font-weight:400;font-size:0.82rem">· about ${topic}</span></div>
+              <div class="h-meta">${preview}</div>
+            </div>
+            <span class="h-meta">${when}</span>
+          </a>`;
+        }).join("");
+      }
+
+      render();
+    }
+  </script>
+</body>
+</html>
